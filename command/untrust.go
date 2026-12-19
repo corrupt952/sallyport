@@ -16,7 +16,7 @@ func (*UntrustCommand) Name() string     { return "untrust" }
 func (*UntrustCommand) Synopsis() string { return "Revoke approval of the nearest .sallyport.jsonc" }
 func (*UntrustCommand) Usage() string {
 	return "untrust: Revoke approval of the nearest .sallyport.jsonc\n" +
-		"         (an already-applied environment stays until you next leave and re-enter)\n"
+		"         (an already-applied environment is restored on the next prompt)\n"
 }
 
 func (*UntrustCommand) SetFlags(f *flag.FlagSet) {}
