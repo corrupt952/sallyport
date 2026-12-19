@@ -3,6 +3,7 @@ package workspace
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -447,7 +448,15 @@ func TestParseConfigRejectsUnknownTopLevelKeys(t *testing.T) {
 	}{
 		{"typo envs", `{"envs": {"FOO": "bar"}}`, "envs"},
 		{"case mismatch Expand", `{"Expand": true, "env": {"FOO": "bar"}}`, "Expand"},
+		{"case mismatch ENV", `{"ENV": {"FOO": "bar"}}`, "ENV"},
+		{"case mismatch EXPAND", `{"EXPAND": true}`, "EXPAND"},
+		{"case mismatch Env", `{"Env": {"FOO": "bar"}}`, "Env"},
+		{"case mismatch alongside valid env", `{"env": {"A": "1"}, "ENV": {"B": "2"}}`, "ENV"},
 		{"arbitrary extra key", `{"env": {"FOO": "bar"}, "path": ["/bin"]}`, "path"},
+		{"unknown key alongside valid expand and env", `{"expand": true, "env": {"A": "1"}, "extra": false}`, "extra"},
+		{"unknown key with null value", `{"unknown": null}`, "unknown"},
+		{"unknown empty-string key", `{"": 1}`, ""},
+		{"duplicate unknown key", `{"extra": 1, "extra": 2}`, "extra"},
 		{"deterministic order across multiple unknown keys", `{"zebra": 1, "alpha": 2}`, "alpha"},
 	}
 	for _, tc := range cases {
@@ -459,11 +468,86 @@ func TestParseConfigRejectsUnknownTopLevelKeys(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected error for %s", tc.src)
 			}
-			if !strings.Contains(err.Error(), tc.wantKey) {
-				t.Errorf("error %q does not name key %q", err, tc.wantKey)
+			if !strings.Contains(err.Error(), "unknown top-level key") {
+				t.Errorf("error %q does not report unknown top-level key", err)
+			}
+			quotedKey := fmt.Sprintf("%q", tc.wantKey)
+			if !strings.Contains(err.Error(), quotedKey) {
+				t.Errorf("error %q does not name key %s", err, quotedKey)
 			}
 			if !strings.Contains(err.Error(), path) {
 				t.Errorf("error %q does not name path %q", err, path)
+			}
+		})
+	}
+}
+
+func TestParseConfigEscapesSpecialUnknownTopLevelKeys(t *testing.T) {
+	cases := map[string]string{
+		"newline":      "bad\nkey",
+		"ansi escape":  "esc\x1b[31mred",
+		"nul byte":     "has\x00nul",
+		"double quote": `a"b`,
+		"unicode":      "環境",
+	}
+	for name, key := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeConfig(t, dir, `{`+quoteJSON(key)+`: 1}`)
+			path := ConfigPath(dir)
+			_, err := LoadConfig(path)
+			if err == nil {
+				t.Fatalf("expected error for unknown key %q", key)
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, "unknown top-level key") {
+				t.Errorf("error %q does not report unknown top-level key", msg)
+			}
+			if !strings.Contains(msg, fmt.Sprintf("%q", key)) {
+				t.Errorf("error %q does not name escaped key %q", msg, key)
+			}
+			if !strings.Contains(msg, path) {
+				t.Errorf("error %q does not name path %q", msg, path)
+			}
+			if strings.ContainsAny(msg, "\x00\n\x1b") {
+				t.Errorf("error %q contains unescaped control character", msg)
+			}
+		})
+	}
+}
+
+func TestParseConfigAcceptsValidTopLevelShapes(t *testing.T) {
+	cases := []struct {
+		name       string
+		src        string
+		wantExpand bool
+		wantEnv    map[string]string
+	}{
+		{"empty object", `{}`, false, nil},
+		{"expand false", `{"expand": false}`, false, nil},
+		{"expand true", `{"expand": true}`, true, nil},
+		{"env null", `{"env": null}`, false, nil},
+		{"env empty", `{"env": {}}`, false, map[string]string{}},
+		{"expand true and env", `{"expand": true, "env": {"A": "1"}}`, true, map[string]string{"A": "1"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeConfig(t, dir, tc.src)
+			cfg, err := LoadConfig(ConfigPath(dir))
+			if err != nil {
+				t.Fatalf("LoadConfig(%s) rejected: %v", tc.src, err)
+			}
+			if cfg.Expand != tc.wantExpand {
+				t.Errorf("Expand = %v, want %v", cfg.Expand, tc.wantExpand)
+			}
+			if len(cfg.Env) != len(tc.wantEnv) {
+				t.Fatalf("Env = %v, want %v", cfg.Env, tc.wantEnv)
+			}
+			for k, want := range tc.wantEnv {
+				if cfg.Env[k] != want {
+					t.Errorf("Env[%q] = %q, want %q", k, cfg.Env[k], want)
+				}
 			}
 		})
 	}
