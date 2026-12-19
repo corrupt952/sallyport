@@ -163,7 +163,7 @@ func TestEverySubcommandIsRegistered(t *testing.T) {
 	for _, name := range strings.Fields(listed.stdout) {
 		have[name] = true
 	}
-	for _, name := range []string{"create", "hook", "export", "trust", "untrust", "prune", "version", "help", "commands"} {
+	for _, name := range []string{"create", "hook", "export", "exec", "trust", "untrust", "prune", "version", "help", "commands"} {
 		if !have[name] {
 			t.Errorf("%q is not registered; got %v", name, listed.stdout)
 		}
@@ -380,5 +380,32 @@ func TestTheShimLoadsInARealBash(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "READY") {
 		t.Errorf("the shell did not get past the shim:\n%s", out)
+	}
+}
+
+func TestExecEndToEnd(t *testing.T) {
+	t.Parallel()
+	dir, home := newHome(t)
+
+	if res := runIn(t, dir, home, "exec"); res.code != 2 {
+		t.Fatalf("exec without args exited %d, want 2", res.code)
+	}
+
+	writeWorkspace(t, dir)
+	if res := runIn(t, dir, home, "exec", "--", "sh", "-c", "echo should-not-run"); res.code != 1 || strings.Contains(res.stdout, "should-not-run") {
+		t.Fatalf("exec on untrusted workspace = %+v", res)
+	}
+
+	if res := runIn(t, dir, home, "trust"); res.code != 0 {
+		t.Fatalf("trust failed: %+v", res)
+	}
+	res := runIn(t, dir, home, "exec", "--", "sh", "-c", `printf '%s' "$OP_ACCOUNT"`)
+	if res.code != 0 || res.stdout != "x" {
+		t.Fatalf("exec on trusted workspace = %+v", res)
+	}
+
+	res = runIn(t, dir, home, "exec", "--", "sh", "-c", "exit 7")
+	if res.code != 7 {
+		t.Fatalf("exec exit code propagation = %d, want 7", res.code)
 	}
 }
