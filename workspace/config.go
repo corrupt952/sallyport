@@ -155,6 +155,16 @@ func parseConfig(path string, data []byte) (Config, error) {
 	if raw == nil {
 		return Config{}, fmt.Errorf("%s: top level is null, want an object", path)
 	}
+	rawKeys := make([]string, 0, len(raw))
+	for k := range raw {
+		rawKeys = append(rawKeys, k)
+	}
+	sort.Strings(rawKeys)
+	for _, k := range rawKeys {
+		if k != "expand" && k != "env" {
+			return Config{}, fmt.Errorf("unknown top-level key %q in %s", elide(k), path)
+		}
+	}
 	var cfg Config
 	if v, ok := raw["expand"]; ok {
 		if err := json.Unmarshal(v, &cfg.Expand); err != nil {
