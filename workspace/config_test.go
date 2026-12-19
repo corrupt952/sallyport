@@ -438,3 +438,62 @@ func TestCreateRefusesOverwrite(t *testing.T) {
 		t.Errorf("existing config was clobbered: %v, %v", cfg, err)
 	}
 }
+
+func TestParseConfigRejectsUnknownTopLevelKeys(t *testing.T) {
+	cases := []struct {
+		name    string
+		src     string
+		wantKey string
+	}{
+		{"typo envs", `{"envs": {"FOO": "bar"}}`, "envs"},
+		{"case mismatch Expand", `{"Expand": true, "env": {"FOO": "bar"}}`, "Expand"},
+		{"arbitrary extra key", `{"env": {"FOO": "bar"}, "path": ["/bin"]}`, "path"},
+		{"deterministic order across multiple unknown keys", `{"zebra": 1, "alpha": 2}`, "alpha"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeConfig(t, dir, tc.src)
+			path := ConfigPath(dir)
+			_, err := LoadConfig(path)
+			if err == nil {
+				t.Fatalf("expected error for %s", tc.src)
+			}
+			if !strings.Contains(err.Error(), tc.wantKey) {
+				t.Errorf("error %q does not name key %q", err, tc.wantKey)
+			}
+			if !strings.Contains(err.Error(), path) {
+				t.Errorf("error %q does not name path %q", err, path)
+			}
+		})
+	}
+}
+
+func TestParseConfigElidesLongUnknownTopLevelKey(t *testing.T) {
+	longKey := strings.Repeat("k", 200)
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"`+longKey+`": true}`)
+	_, err := LoadConfig(ConfigPath(dir))
+	if err == nil {
+		t.Fatal("expected error for unknown long top-level key")
+	}
+	if strings.Contains(err.Error(), longKey) {
+		t.Errorf("long unknown key was not elided: %v", err)
+	}
+	if !strings.Contains(err.Error(), "200 bytes") {
+		t.Errorf("elided error missing byte count: %v", err)
+	}
+}
+
+func TestTrustRejectsUnknownTopLevelKey(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"envs": {"OP_ACCOUNT": "x"}}`)
+	path := ConfigPath(dir)
+	if err := Trust(path); err == nil {
+		t.Fatal("Trust accepted config with unknown top-level key")
+	}
+	if IsTrusted(path) {
+		t.Fatal("rejected config became trusted")
+	}
+}

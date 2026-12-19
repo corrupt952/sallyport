@@ -1145,3 +1145,80 @@ func TestTrustAllowsStickyWritableConfigParent(t *testing.T) {
 		t.Errorf("Trust rejected a config in a sticky writable directory: %v", err)
 	}
 }
+
+func TestTrustPrintsSummaryAndExpandWarning(t *testing.T) {
+	t.Run("expand true prints warning and sorted keys without values", func(t *testing.T) {
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		dir := t.TempDir()
+		writeConfig(t, dir, `{"expand": true, "env": {"Z_KEY": "super-secret-value", "A_KEY": "$HOME/bin"}}`)
+
+		var buf strings.Builder
+		prev := out
+		out = &buf
+		t.Cleanup(func() { out = prev })
+
+		if err := Trust(ConfigPath(dir)); err != nil {
+			t.Fatal(err)
+		}
+		got := buf.String()
+		if !strings.Contains(got, "[ OK ] trusted ") {
+			t.Errorf("missing trusted confirmation:\n%s", got)
+		}
+		if !strings.Contains(got, "[ !! ] expand is enabled") {
+			t.Errorf("missing expand warning:\n%s", got)
+		}
+		if !strings.Contains(got, "[ .. ] env: A_KEY, Z_KEY") {
+			t.Errorf("missing sorted env key summary:\n%s", got)
+		}
+		if strings.Contains(got, "super-secret-value") {
+			t.Errorf("env value leaked into trust summary:\n%s", got)
+		}
+	})
+
+	t.Run("strict mode omits expand warning and prints env keys", func(t *testing.T) {
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		dir := t.TempDir()
+		writeConfig(t, dir, `{"env": {"OP_ACCOUNT": "acct.example.com"}}`)
+
+		var buf strings.Builder
+		prev := out
+		out = &buf
+		t.Cleanup(func() { out = prev })
+
+		if err := Trust(ConfigPath(dir)); err != nil {
+			t.Fatal(err)
+		}
+		got := buf.String()
+		if strings.Contains(got, "expand is enabled") {
+			t.Errorf("unexpected expand warning in strict mode:\n%s", got)
+		}
+		if !strings.Contains(got, "[ .. ] env: OP_ACCOUNT") {
+			t.Errorf("missing env key summary:\n%s", got)
+		}
+		if strings.Contains(got, "acct.example.com") {
+			t.Errorf("env value leaked into trust summary:\n%s", got)
+		}
+	})
+
+	t.Run("empty env omits env summary and expand warning", func(t *testing.T) {
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		dir := t.TempDir()
+		writeConfig(t, dir, `{"env": {}}`)
+
+		var buf strings.Builder
+		prev := out
+		out = &buf
+		t.Cleanup(func() { out = prev })
+
+		if err := Trust(ConfigPath(dir)); err != nil {
+			t.Fatal(err)
+		}
+		got := buf.String()
+		if strings.Contains(got, "expand is enabled") {
+			t.Errorf("unexpected expand warning:\n%s", got)
+		}
+		if strings.Contains(got, "env:") {
+			t.Errorf("unexpected env summary for empty env:\n%s", got)
+		}
+	})
+}

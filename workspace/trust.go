@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 )
@@ -306,8 +307,8 @@ func Trust(path string) error {
 		return fmt.Errorf("refusing to trust: %w", err)
 	}
 	fp := fingerprintBytes(id, content)
-	// A grant for unparseable bytes would warn on every cd instead of failing here.
-	if _, err := parseConfig(id, content); err != nil {
+	cfg, err := parseConfig(id, content)
+	if err != nil {
 		return fmt.Errorf("refusing to trust: %w", err)
 	}
 	// An existing store must be secure before a grant joins it; a missing one is
@@ -346,6 +347,17 @@ func Trust(path string) error {
 		return err
 	}
 	Ok("trusted %s", id)
+	if cfg.Expand {
+		Warn("expand is enabled; shell expansion will run on entry")
+	}
+	if len(cfg.Env) > 0 {
+		keys := make([]string, 0, len(cfg.Env))
+		for k := range cfg.Env {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		Info("env: %s", strings.Join(keys, ", "))
+	}
 	return nil
 }
 
