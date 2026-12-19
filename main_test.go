@@ -404,6 +404,9 @@ func TestExecEndToEnd(t *testing.T) {
 	if res := runIn(t, dir, home, "exec"); res.code != 2 {
 		t.Fatalf("exec without args exited %d, want 2", res.code)
 	}
+	if res := runIn(t, dir, home, "exec", "--"); res.code != 2 || res.stdout != "" || res.stderr == "" {
+		t.Fatalf("exec -- without command = %+v", res)
+	}
 
 	writeWorkspace(t, dir)
 	if res := runIn(t, dir, home, "exec", "--", "sh", "-c", "echo should-not-run"); res.code != 1 || strings.Contains(res.stdout, "should-not-run") {
@@ -417,9 +420,17 @@ func TestExecEndToEnd(t *testing.T) {
 	if res.code != 0 || res.stdout != "x" {
 		t.Fatalf("exec on trusted workspace = %+v", res)
 	}
+	res = runIn(t, dir, home, "exec", "sh", "-c", `printf '%s' "$OP_ACCOUNT"`)
+	if res.code != 0 || res.stdout != "x" {
+		t.Fatalf("exec without -- on trusted workspace = %+v", res)
+	}
 
 	res = runIn(t, dir, home, "exec", "--", "sh", "-c", "exit 7")
 	if res.code != 7 {
 		t.Fatalf("exec exit code propagation = %d, want 7", res.code)
+	}
+	res = runIn(t, dir, home, "exec", "--", "sallyport-nonexistent-binary-xyz")
+	if res.code == 0 {
+		t.Fatalf("exec nonexistent binary = %+v, want non-zero", res)
 	}
 }

@@ -89,3 +89,12 @@ func TestCreateFailsWhenConfigExists(t *testing.T) {
 
 	runFailing(t, &CreateCommand{})
 }
+
+func TestExecFailsOnUntrustedWorkspace(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	dir := t.TempDir()
+	writeConfig(t, dir)
+	t.Chdir(dir)
+
+	runFailing(t, &ExecCommand{}, "--", "true")
+}

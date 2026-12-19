@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 func Exec(pwd string, args []string) (int, error) {
@@ -17,10 +18,12 @@ func Exec(pwd string, args []string) (int, error) {
 		pwd = c
 	}
 	root := FindRoot(pwd)
+	baseEnv := stripInternalEnv(os.Environ())
 
 	var cmd *exec.Cmd
 	if root == "" {
 		cmd = exec.Command(args[0], args[1:]...)
+		cmd.Env = baseEnv
 	} else {
 		cfg, _, err := LoadTrustedConfig(ConfigPath(root))
 		if err != nil {
@@ -32,12 +35,18 @@ func Exec(pwd string, args []string) (int, error) {
 			if err != nil {
 				return 1, err
 			}
-			script := renderScript(nil, vars, "") + "exec \"$@\"\n"
+			script := renderScript(nil, vars, "") + "exec -- \"$@\"\n"
 			shellArgs := append([]string{"-c", script, "sallyport-exec"}, args...)
 			cmd = exec.Command(shell, shellArgs...)
+			cmd.Env = baseEnv
 		} else {
-			cmd = exec.Command(args[0], args[1:]...)
-			cmd.Env = mergeEnv(os.Environ(), vars)
+			bin, err := resolveCommandInEnv(args[0], vars)
+			if err != nil {
+				return 1, err
+			}
+			cmd = exec.Command(bin, args[1:]...)
+			cmd.Args[0] = args[0]
+			cmd.Env = mergeEnv(baseEnv, vars)
 		}
 	}
 
@@ -50,9 +59,49 @@ func Exec(pwd string, args []string) (int, error) {
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
+		if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return 128 + int(ws.Signal()), nil
+		}
 		return exitErr.ExitCode(), nil
 	}
 	return 1, err
+}
+
+func stripInternalEnv(base []string) []string {
+	cleaned := make([]string, 0, len(base))
+	for _, kv := range base {
+		if key, _, found := strings.Cut(kv, "="); found && key == stateEnvKey {
+			continue
+		}
+		cleaned = append(cleaned, kv)
+	}
+	return cleaned
+}
+
+func resolveCommandInEnv(name string, vars []EnvVar) (string, error) {
+	if strings.Contains(name, "/") {
+		return name, nil
+	}
+	for _, v := range vars {
+		if v.Key == "PATH" {
+			return lookPathIn(name, v.Val)
+		}
+	}
+	return name, nil
+}
+
+func lookPathIn(file, pathEnv string) (string, error) {
+	for _, dir := range filepath.SplitList(pathEnv) {
+		if dir == "" {
+			dir = "."
+		}
+		candidate := filepath.Join(dir, file)
+		fi, err := os.Stat(candidate)
+		if err == nil && !fi.IsDir() && fi.Mode().Perm()&0o111 != 0 {
+			return candidate, nil
+		}
+	}
+	return "", &exec.Error{Name: file, Err: exec.ErrNotFound}
 }
 
 func resolveExecShell() (string, error) {
