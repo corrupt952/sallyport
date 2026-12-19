@@ -163,7 +163,7 @@ func TestEverySubcommandIsRegistered(t *testing.T) {
 	for _, name := range strings.Fields(listed.stdout) {
 		have[name] = true
 	}
-	for _, name := range []string{"create", "hook", "export", "trust", "untrust", "status", "list", "prune", "version", "help", "commands"} {
+	for _, name := range []string{"create", "hook", "export", "exec", "trust", "untrust", "status", "list", "prune", "version", "help", "commands"} {
 		if !have[name] {
 			t.Errorf("%q is not registered; got %v", name, listed.stdout)
 		}
@@ -285,6 +285,83 @@ func TestCreateAndPruneSucceedAndSayWhatHappened(t *testing.T) {
 	if pruned.stdout == "" && pruned.stderr == "" {
 		t.Error("prune said nothing about what it removed")
 	}
+}
+
+func TestTrustWritesSummaryAndWarningToStdoutOnly(t *testing.T) {
+	t.Parallel()
+	t.Run("expand enabled", func(t *testing.T) {
+		t.Parallel()
+		dir, home := newHome(t)
+		cfg := `{"expand": true, "env": {"Z_SECRET": "top-secret-value", "A_KEY": "$HOME/bin"}}`
+		if err := os.WriteFile(filepath.Join(dir, ".sallyport.jsonc"), []byte(cfg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		res := runIn(t, dir, home, "trust")
+		if res.code != 0 {
+			t.Fatalf("trust exited %d: %s", res.code, res.stderr)
+		}
+		if res.stderr != "" {
+			t.Errorf("trust wrote to stderr: %q", res.stderr)
+		}
+		if !strings.Contains(res.stdout, "[ OK ] trusted ") {
+			t.Errorf("stdout missing trusted confirmation:\n%s", res.stdout)
+		}
+		if !strings.Contains(res.stdout, "[ !! ] expand is enabled") {
+			t.Errorf("stdout missing expand warning:\n%s", res.stdout)
+		}
+		if !strings.Contains(res.stdout, "[ .. ] env: A_KEY, Z_SECRET") {
+			t.Errorf("stdout missing sorted env summary:\n%s", res.stdout)
+		}
+		if strings.Contains(res.stdout, "top-secret-value") || strings.Contains(res.stdout, "$HOME/bin") {
+			t.Errorf("env value leaked to stdout:\n%s", res.stdout)
+		}
+	})
+
+	t.Run("strict mode", func(t *testing.T) {
+		t.Parallel()
+		dir, home := newHome(t)
+		cfg := `{"env": {"OP_ACCOUNT": "secret-account"}}`
+		if err := os.WriteFile(filepath.Join(dir, ".sallyport.jsonc"), []byte(cfg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		res := runIn(t, dir, home, "trust")
+		if res.code != 0 {
+			t.Fatalf("trust exited %d: %s", res.code, res.stderr)
+		}
+		if res.stderr != "" {
+			t.Errorf("trust wrote to stderr: %q", res.stderr)
+		}
+		if strings.Contains(res.stdout, "expand is enabled") {
+			t.Errorf("unexpected expand warning in strict mode:\n%s", res.stdout)
+		}
+		if !strings.Contains(res.stdout, "[ .. ] env: OP_ACCOUNT") {
+			t.Errorf("stdout missing env summary:\n%s", res.stdout)
+		}
+		if strings.Contains(res.stdout, "secret-account") {
+			t.Errorf("env value leaked to stdout:\n%s", res.stdout)
+		}
+	})
+
+	t.Run("invalid config writes nothing to stdout", func(t *testing.T) {
+		t.Parallel()
+		dir, home := newHome(t)
+		if err := os.WriteFile(filepath.Join(dir, ".sallyport.jsonc"), []byte(`{invalid`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		res := runIn(t, dir, home, "trust")
+		if res.code == 0 {
+			t.Fatalf("trust succeeded on invalid config:\nstdout: %s\nstderr: %s", res.stdout, res.stderr)
+		}
+		if res.stdout != "" {
+			t.Errorf("failed trust wrote to stdout:\n%s", res.stdout)
+		}
+		if res.stderr == "" {
+			t.Error("failed trust wrote nothing to stderr")
+		}
+	})
 }
 
 // Usage has to stay off stdout: for export and hook that stream is eval'd, so
@@ -478,5 +555,43 @@ func TestStatusAndListOnUnsafeTrustStore(t *testing.T) {
 	status := runIn(t, dir, home, "status")
 	if status.code != 0 || !strings.Contains(status.stdout, "trust:  unsafe_trust_store") || status.stderr != "" {
 		t.Fatalf("status on unsafe store = %+v, want exit 0 with unsafe_trust_store", status)
+	}
+}
+
+func TestExecEndToEnd(t *testing.T) {
+	t.Parallel()
+	dir, home := newHome(t)
+
+	if res := runIn(t, dir, home, "exec"); res.code != 2 {
+		t.Fatalf("exec without args exited %d, want 2", res.code)
+	}
+	if res := runIn(t, dir, home, "exec", "--"); res.code != 2 || res.stdout != "" || res.stderr == "" {
+		t.Fatalf("exec -- without command = %+v", res)
+	}
+
+	writeWorkspace(t, dir)
+	if res := runIn(t, dir, home, "exec", "--", "sh", "-c", "echo should-not-run"); res.code != 1 || strings.Contains(res.stdout, "should-not-run") {
+		t.Fatalf("exec on untrusted workspace = %+v", res)
+	}
+
+	if res := runIn(t, dir, home, "trust"); res.code != 0 {
+		t.Fatalf("trust failed: %+v", res)
+	}
+	res := runIn(t, dir, home, "exec", "--", "sh", "-c", `printf '%s' "$OP_ACCOUNT"`)
+	if res.code != 0 || res.stdout != "x" {
+		t.Fatalf("exec on trusted workspace = %+v", res)
+	}
+	res = runIn(t, dir, home, "exec", "sh", "-c", `printf '%s' "$OP_ACCOUNT"`)
+	if res.code != 0 || res.stdout != "x" {
+		t.Fatalf("exec without -- on trusted workspace = %+v", res)
+	}
+
+	res = runIn(t, dir, home, "exec", "--", "sh", "-c", "exit 7")
+	if res.code != 7 {
+		t.Fatalf("exec exit code propagation = %d, want 7", res.code)
+	}
+	res = runIn(t, dir, home, "exec", "--", "sallyport-nonexistent-binary-xyz")
+	if res.code == 0 {
+		t.Fatalf("exec nonexistent binary = %+v, want non-zero", res)
 	}
 }

@@ -327,8 +327,15 @@ func TestParseConfigRejectsUnknownTopLevelKeysInBFile(t *testing.T) {
 		"entirely new":    `{"future": 1, "env": {"A": "b"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := bParse(src); err == nil {
+			_, err := bParse(src)
+			if err == nil {
 				t.Fatalf("unknown top-level key was accepted for %s", src)
+			}
+			if !strings.Contains(err.Error(), "unknown top-level key") {
+				t.Errorf("error %q does not report unknown top-level key", err)
+			}
+			if !strings.Contains(err.Error(), bConfigPath) {
+				t.Errorf("error %q does not name path %q", err, bConfigPath)
 			}
 		})
 	}

@@ -76,3 +76,12 @@ func TestNoArgCommandsRejectExtraArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestExecRequiresCommand(t *testing.T) {
+	silenceOutput(t)
+	for _, args := range [][]string{nil, {"--"}} {
+		if got := runCommand(t, &ExecCommand{}, args...); got != subcommands.ExitUsageError {
+			t.Errorf("exec %v: got %v, want ExitUsageError", args, got)
+		}
+	}
+}

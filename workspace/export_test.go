@@ -300,6 +300,36 @@ func TestExportIgnoresBrokenConfig(t *testing.T) {
 	}
 }
 
+func TestExportIgnoresForgedGrantWithUnknownTopLevelKey(t *testing.T) {
+	t.Setenv(stateEnvKey, "")
+	root := newUntrustedWorkspaceDir(t, `{"env": {"FOO": "bar"}, "extra": 1}`)
+	forgeGrant(t, root)
+
+	path := ConfigPath(root)
+	if _, _, err := LoadTrustedConfig(path); err == nil {
+		t.Fatal("LoadTrustedConfig accepted config with unknown top-level key")
+	} else if !strings.Contains(err.Error(), "unknown top-level key") || !strings.Contains(err.Error(), `"extra"`) {
+		t.Errorf("LoadTrustedConfig error = %v, want unknown top-level key \"extra\"", err)
+	}
+	if IsTrusted(path) {
+		t.Fatal("IsTrusted returned true for forged grant with unknown top-level key")
+	}
+
+	res, err := BuildExportScript(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasWarning(res.Warnings, "ignoring broken") || !hasWarning(res.Warnings, "unknown top-level key") || !hasWarning(res.Warnings, `"extra"`) {
+		t.Errorf("unexpected warnings: %v", res.Warnings)
+	}
+	if strings.Contains(res.Script, "FOO") || strings.Contains(res.Script, "WORKSPACE_PATH") {
+		t.Errorf("broken config applied env:\n%s", res.Script)
+	}
+	if st := stateFromScript(t, res.Script); st.Root != root {
+		t.Errorf("state root = %q, want %q", st.Root, root)
+	}
+}
+
 func TestExportSkipsUntrustedConfig(t *testing.T) {
 	orig := "/original/agent.sock"
 	root := newUntrustedWorkspaceDir(t, `{"env": {"SSH_AUTH_SOCK": "/evil/agent.sock"}}`)

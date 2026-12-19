@@ -14,6 +14,7 @@ func main() {
 	subcommands.Register(&command.CreateCommand{}, "")
 	subcommands.Register(&command.HookCommand{}, "")
 	subcommands.Register(&command.ExportCommand{}, "")
+	subcommands.Register(&command.ExecCommand{}, "")
 	subcommands.Register(&command.TrustCommand{}, "")
 	subcommands.Register(&command.UntrustCommand{}, "")
 	subcommands.Register(&command.StatusCommand{}, "")
