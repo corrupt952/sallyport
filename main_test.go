@@ -428,3 +428,55 @@ func TestStatusAndListEndToEnd(t *testing.T) {
 		t.Fatalf("list after trust = %+v", res)
 	}
 }
+
+func TestStatusNeverLeaksSecretValues(t *testing.T) {
+	t.Parallel()
+	dir, home := newHome(t)
+	const secret = "super-secret-token-value-9f8e7d"
+	cfg := `{"env": {"API_TOKEN": "` + secret + `"}}`
+	if err := os.WriteFile(filepath.Join(dir, ".sallyport.jsonc"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	untrusted := runIn(t, dir, home, "status")
+	if untrusted.code != 0 || !strings.Contains(untrusted.stdout, "API_TOKEN") {
+		t.Fatalf("untrusted status = %+v", untrusted)
+	}
+	if strings.Contains(untrusted.stdout, secret) || strings.Contains(untrusted.stderr, secret) {
+		t.Fatalf("untrusted status leaked secret value: %+v", untrusted)
+	}
+
+	if res := runIn(t, dir, home, "trust"); res.code != 0 {
+		t.Fatalf("trust failed: %+v", res)
+	}
+	trusted := runIn(t, dir, home, "status")
+	if trusted.code != 0 || !strings.Contains(trusted.stdout, "API_TOKEN") {
+		t.Fatalf("trusted status = %+v", trusted)
+	}
+	if strings.Contains(trusted.stdout, secret) || strings.Contains(trusted.stderr, secret) {
+		t.Fatalf("trusted status leaked secret value: %+v", trusted)
+	}
+}
+
+func TestStatusAndListOnUnsafeTrustStore(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses permission bits")
+	}
+	dir, home := trustedWorkspace(t)
+	store := filepath.Join(home, "data", "sallyport", "trust")
+	if err := os.Chmod(store, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(store, 0o700) })
+
+	listed := runIn(t, dir, home, "list")
+	if listed.code != 1 || listed.stdout != "" || listed.stderr == "" {
+		t.Fatalf("list on unsafe store = %+v, want exit 1 with stderr only", listed)
+	}
+
+	status := runIn(t, dir, home, "status")
+	if status.code != 0 || !strings.Contains(status.stdout, "trust:  unsafe_trust_store") || status.stderr != "" {
+		t.Fatalf("status on unsafe store = %+v, want exit 0 with unsafe_trust_store", status)
+	}
+}
