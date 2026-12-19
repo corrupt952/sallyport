@@ -1146,17 +1146,22 @@ func TestTrustAllowsStickyWritableConfigParent(t *testing.T) {
 	}
 }
 
+func captureOut(t *testing.T) *strings.Builder {
+	t.Helper()
+	var buf strings.Builder
+	prev := out
+	out = &buf
+	t.Cleanup(func() { out = prev })
+	return &buf
+}
+
 func TestTrustPrintsSummaryAndExpandWarning(t *testing.T) {
 	t.Run("expand true prints warning and sorted keys without values", func(t *testing.T) {
 		t.Setenv("XDG_DATA_HOME", t.TempDir())
 		dir := t.TempDir()
 		writeConfig(t, dir, `{"expand": true, "env": {"Z_KEY": "super-secret-value", "A_KEY": "$HOME/bin"}}`)
 
-		var buf strings.Builder
-		prev := out
-		out = &buf
-		t.Cleanup(func() { out = prev })
-
+		buf := captureOut(t)
 		if err := Trust(ConfigPath(dir)); err != nil {
 			t.Fatal(err)
 		}
@@ -1170,7 +1175,7 @@ func TestTrustPrintsSummaryAndExpandWarning(t *testing.T) {
 		if !strings.Contains(got, "[ .. ] env: A_KEY, Z_KEY") {
 			t.Errorf("missing sorted env key summary:\n%s", got)
 		}
-		if strings.Contains(got, "super-secret-value") {
+		if strings.Contains(got, "super-secret-value") || strings.Contains(got, "$HOME/bin") {
 			t.Errorf("env value leaked into trust summary:\n%s", got)
 		}
 	})
@@ -1180,11 +1185,7 @@ func TestTrustPrintsSummaryAndExpandWarning(t *testing.T) {
 		dir := t.TempDir()
 		writeConfig(t, dir, `{"env": {"OP_ACCOUNT": "acct.example.com"}}`)
 
-		var buf strings.Builder
-		prev := out
-		out = &buf
-		t.Cleanup(func() { out = prev })
-
+		buf := captureOut(t)
 		if err := Trust(ConfigPath(dir)); err != nil {
 			t.Fatal(err)
 		}
@@ -1205,11 +1206,7 @@ func TestTrustPrintsSummaryAndExpandWarning(t *testing.T) {
 		dir := t.TempDir()
 		writeConfig(t, dir, `{"env": {}}`)
 
-		var buf strings.Builder
-		prev := out
-		out = &buf
-		t.Cleanup(func() { out = prev })
-
+		buf := captureOut(t)
 		if err := Trust(ConfigPath(dir)); err != nil {
 			t.Fatal(err)
 		}
@@ -1221,4 +1218,198 @@ func TestTrustPrintsSummaryAndExpandWarning(t *testing.T) {
 			t.Errorf("unexpected env summary for empty env:\n%s", got)
 		}
 	})
+
+	t.Run("expand true with empty env prints warning and omits env summary", func(t *testing.T) {
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		dir := t.TempDir()
+		writeConfig(t, dir, `{"expand": true, "env": {}}`)
+
+		buf := captureOut(t)
+		if err := Trust(ConfigPath(dir)); err != nil {
+			t.Fatal(err)
+		}
+		got := buf.String()
+		if !strings.Contains(got, "[ OK ] trusted ") {
+			t.Errorf("missing trusted confirmation:\n%s", got)
+		}
+		if !strings.Contains(got, "[ !! ] expand is enabled") {
+			t.Errorf("missing expand warning:\n%s", got)
+		}
+		if strings.Contains(got, "env:") {
+			t.Errorf("unexpected env summary for empty env:\n%s", got)
+		}
+	})
+
+	t.Run("expand true with absent env prints warning and omits env summary", func(t *testing.T) {
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		dir := t.TempDir()
+		writeConfig(t, dir, `{"expand": true}`)
+
+		buf := captureOut(t)
+		if err := Trust(ConfigPath(dir)); err != nil {
+			t.Fatal(err)
+		}
+		got := buf.String()
+		if !strings.Contains(got, "[ OK ] trusted ") {
+			t.Errorf("missing trusted confirmation:\n%s", got)
+		}
+		if !strings.Contains(got, "[ !! ] expand is enabled") {
+			t.Errorf("missing expand warning:\n%s", got)
+		}
+		if strings.Contains(got, "env:") {
+			t.Errorf("unexpected env summary for absent env:\n%s", got)
+		}
+	})
+
+	t.Run("explicit WORKSPACE_PATH and mixed case keys sort in byte order", func(t *testing.T) {
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		dir := t.TempDir()
+		writeConfig(t, dir, `{"env": {"b_key": "v1", "WORKSPACE_PATH": "/custom/root", "_PRIVATE": "v2", "A_KEY": "v3", "a_key": "v4"}}`)
+
+		buf := captureOut(t)
+		if err := Trust(ConfigPath(dir)); err != nil {
+			t.Fatal(err)
+		}
+		got := buf.String()
+		if !strings.Contains(got, "[ .. ] env: A_KEY, WORKSPACE_PATH, _PRIVATE, a_key, b_key") {
+			t.Errorf("unexpected key ordering:\n%s", got)
+		}
+		if strings.Contains(got, "/custom/root") {
+			t.Errorf("env value leaked into trust summary:\n%s", got)
+		}
+	})
+
+	t.Run("re-trusting already trusted config produces identical output", func(t *testing.T) {
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		dir := t.TempDir()
+		writeConfig(t, dir, `{"expand": true, "env": {"B": "2", "A": "1"}}`)
+
+		first := captureOut(t)
+		if err := Trust(ConfigPath(dir)); err != nil {
+			t.Fatal(err)
+		}
+		second := captureOut(t)
+		if err := Trust(ConfigPath(dir)); err != nil {
+			t.Fatal(err)
+		}
+		if first.String() != second.String() {
+			t.Errorf("re-trust output differed:\nfirst:\n%s\nsecond:\n%s", first.String(), second.String())
+		}
+		if !strings.Contains(second.String(), "[ !! ] expand is enabled") {
+			t.Errorf("re-trust missing expand warning:\n%s", second.String())
+		}
+		if !strings.Contains(second.String(), "[ .. ] env: A, B") {
+			t.Errorf("re-trust missing env summary:\n%s", second.String())
+		}
+	})
+
+	t.Run("symlinked config prints canonical logical identity with summary and warning", func(t *testing.T) {
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		base := t.TempDir()
+		target := filepath.Join(base, "store", "config")
+		cfg := symlinkConfig(t, filepath.Join(base, "ws"), target, `{"expand": true, "env": {"K2": "s2", "K1": "s1"}}`)
+		id, err := configIdentity(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		buf := captureOut(t)
+		if err := Trust(cfg); err != nil {
+			t.Fatal(err)
+		}
+		got := buf.String()
+		if !strings.Contains(got, "[ OK ] trusted "+id+"\n") {
+			t.Errorf("expected canonical logical identity %q:\n%s", id, got)
+		}
+		if strings.Contains(got, target) {
+			t.Errorf("symlink target path leaked instead of logical identity:\n%s", got)
+		}
+		if !strings.Contains(got, "[ !! ] expand is enabled") {
+			t.Errorf("missing expand warning:\n%s", got)
+		}
+		if !strings.Contains(got, "[ .. ] env: K1, K2") {
+			t.Errorf("missing sorted env key summary:\n%s", got)
+		}
+	})
+}
+
+func TestTrustFailurePrintsNoSummary(t *testing.T) {
+	t.Run("invalid JSON", func(t *testing.T) {
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		dir := t.TempDir()
+		writeConfig(t, dir, `{"expand": true, "env": {broken`)
+
+		buf := captureOut(t)
+		if err := Trust(ConfigPath(dir)); err == nil {
+			t.Fatal("expected error for invalid JSON")
+		}
+		if buf.Len() != 0 {
+			t.Errorf("failed Trust produced output:\n%s", buf.String())
+		}
+	})
+
+	t.Run("unsafe path", func(t *testing.T) {
+		skipIfRoot(t)
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		dir := t.TempDir()
+		writeConfig(t, dir, `{"expand": true, "env": {"SECRET": "val"}}`)
+		path := ConfigPath(dir)
+		if err := os.Chmod(path, 0o666); err != nil {
+			t.Fatal(err)
+		}
+
+		buf := captureOut(t)
+		if err := Trust(path); err == nil {
+			t.Fatal("expected error for world-writable config")
+		}
+		if buf.Len() != 0 {
+			t.Errorf("failed Trust produced output:\n%s", buf.String())
+		}
+	})
+
+	t.Run("unsafe store", func(t *testing.T) {
+		skipIfRoot(t)
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		dir := t.TempDir()
+		writeConfig(t, dir, `{"expand": true, "env": {"SECRET": "val"}}`)
+		store := storeDir(t)
+		if err := os.MkdirAll(store, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(store, 0o707); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(store, 0o700) })
+
+		buf := captureOut(t)
+		if err := Trust(ConfigPath(dir)); err == nil {
+			t.Fatal("expected error for world-writable store")
+		}
+		if buf.Len() != 0 {
+			t.Errorf("failed Trust produced output:\n%s", buf.String())
+		}
+	})
+}
+
+func TestCreateTemplateOmitsExpandWarningAndEnvSummary(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	dir := t.TempDir()
+
+	buf := captureOut(t)
+	if err := Create(dir); err != nil {
+		t.Fatal(err)
+	}
+	got := buf.String()
+	if !strings.Contains(got, "[ OK ] created ") {
+		t.Errorf("missing created confirmation:\n%s", got)
+	}
+	if !strings.Contains(got, "[ OK ] trusted ") {
+		t.Errorf("missing trusted confirmation:\n%s", got)
+	}
+	if strings.Contains(got, "expand is enabled") {
+		t.Errorf("unexpected expand warning on created template:\n%s", got)
+	}
+	if strings.Contains(got, "env:") {
+		t.Errorf("unexpected env summary on created template:\n%s", got)
+	}
 }
