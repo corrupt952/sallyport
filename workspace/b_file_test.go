@@ -320,29 +320,15 @@ func TestParseConfigRejectsNonObjectTopLevel(t *testing.T) {
 	}
 }
 
-// B-49: scope.md keeps unknown top-level keys silently ignored, so a key added
-// later is not a breaking change. The cost is that a typo produces a config that
-// trusts and applies cleanly while doing nothing, which is pinned here.
-func TestParseConfigIgnoresUnknownTopLevelKeys(t *testing.T) {
+func TestParseConfigRejectsUnknownTopLevelKeysInBFile(t *testing.T) {
 	for name, src := range map[string]string{
 		"misspelt env":    `{"envs": {"A": "b"}}`,
 		"misspelt expand": `{"expend": true, "env": {"A": "b"}}`,
 		"entirely new":    `{"future": 1, "env": {"A": "b"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			cfg, err := bParse(src)
-			if err != nil {
-				t.Fatalf("unknown top-level key rejected: %v", err)
-			}
-			if name == "misspelt env" {
-				if len(cfg.Env) != 0 {
-					t.Errorf("env = %v, want empty: the misspelt key is ignored", cfg.Env)
-				}
-			} else if cfg.Env["A"] != "b" {
-				t.Errorf("env = %v, want the real entry to survive", cfg.Env)
-			}
-			if name == "misspelt expand" && cfg.Expand {
-				t.Error("a misspelt expand key turned expansion on")
+			if _, err := bParse(src); err == nil {
+				t.Fatalf("unknown top-level key was accepted for %s", src)
 			}
 		})
 	}
