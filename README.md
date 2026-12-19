@@ -160,13 +160,15 @@ A value that folds in a variable from outside the workspace, like the `PATH` ent
 ```sh
 make test    # go test -race -count=1 ./...
 make lint    # golangci-lint run
-make build   # go build -ldflags "-X .../command.Version=..." -o sallyport .
+make build   # go build -ldflags "-s -w" -o sallyport .
 make run     # go run . <args>
 ```
 
+A binary from `make build` reports the version Go derives from git, such as `v0.3.4-0.20261219081228-a66a80df2b70`, with `+dirty` when the tree has uncommitted changes.
+
 [mise](https://mise.jdx.dev) provides `go`, `golangci-lint`, and `goreleaser` at the versions pinned in [`mise.toml`](mise.toml); run `mise install` once in the checkout. [`mise.lock`](mise.lock) records each tool's checksum and provenance, and CI and releases install from it.
 
-Releases are cut by pushing a tag; [`.github/workflows/release.yaml`](.github/workflows/release.yaml) runs [GoReleaser](https://goreleaser.com) to build and publish binaries.
+Releases are cut by pushing a `vMAJOR.MINOR.PATCH` tag on a commit of `main` whose CI passed; [`.github/workflows/release.yaml`](.github/workflows/release.yaml) checks those three, runs [GoReleaser](https://goreleaser.com) to build a draft release, checks that the built binary reports the tag's version, attests the archives and then publishes the release. A tag with a suffix such as `v1.2.0-rc.1` is published as a pre-release.
 
 ## License
 
