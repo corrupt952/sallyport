@@ -353,9 +353,6 @@ func TestExportUntrustInPlaceRollsBack(t *testing.T) {
 			if err := Untrust(ConfigPath(root)); err != nil {
 				t.Fatal(err)
 			}
-			// Same pwd, no cd: revocation must roll the environment back on the
-			// next prompt (even under -quiet) and emit a warning so the rollback
-			// is never silent.
 			res, err := BuildExportScriptForShell(root, true, tc.shell)
 			if err != nil {
 				t.Fatal(err)
