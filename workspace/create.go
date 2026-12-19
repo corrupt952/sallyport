@@ -15,8 +15,6 @@ const configTemplate = `{
 }
 `
 
-// Create writes a .sallyport.jsonc template into dir and nothing else; wiring other
-// tools stays out of scope so the config file remains the whole contract.
 func Create(dir string) error {
 	path := filepath.Join(dir, ConfigFileName)
 	if _, err := os.Stat(path); err == nil {
@@ -26,7 +24,5 @@ func Create(dir string) error {
 		return err
 	}
 	Ok("created %s", path)
-	// The user authored this file a moment ago; asking them to approve their
-	// own template would be pure ceremony.
 	return Trust(path)
 }

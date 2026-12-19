@@ -325,9 +325,6 @@ func renderScript(saved map[string]*string, vars []EnvVar, stateLine string) str
 		if v.Literal {
 			fmt.Fprintf(&b, "export %s=%s\n", v.Key, zshQuote(v.Val))
 		} else {
-			// Emitted verbatim between double quotes: the value is double-quoted
-			// shell source text and the shell owns its expansion semantics,
-			// escapes included (see EnvVar.Literal).
 			fmt.Fprintf(&b, "export %s=\"%s\"\n", v.Key, v.Val)
 		}
 	}
