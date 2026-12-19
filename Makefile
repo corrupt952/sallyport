@@ -1,9 +1,7 @@
 LDFLAGS ?= -ldflags "-s -w"
 
-# HACK: make [target] [ARGS...]
 ARGS = $(filter-out $@,$(MAKECMDGOALS))
 
-# HACK: nothing undefined target
 %:
 	@:
 
