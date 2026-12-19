@@ -25,9 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS is the primary target; Linux keeps the unix-generic paths
-        # (permission checks, zsh shim) honest.
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-26.04, macos-26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,24 +33,16 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.9
-      # The real-zsh regression tests skip when zsh is missing; install it so
-      # this job exercises the shim too. macOS ships zsh. Bounded and allowed to
-      # fail because the step reaches an apt mirror: a stalled mirror otherwise
-      # consumes the job's whole timeout and reports a failure that has nothing
-      # to do with the change under test. When it does fail the zsh tests skip
-      # here, and macOS still runs them.
       - name: Install zsh
-        if: runner.os == 'Linux'
+        if: ${{ runner.os == 'Linux' }}
         timeout-minutes: 2
         continue-on-error: true
         run: sudo apt-get update && sudo apt-get install -y zsh
-      # -count=1 defeats the test cache; the zsh integration tests depend on
-      # the environment, not only the source.
       - run: make test
 
   lint:
     name: Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,7 +55,7 @@ jobs:
 
   zizmor:
     name: zizmor
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -78,7 +68,7 @@ jobs:
 
   goreleaser-check:
     name: GoReleaser check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,9 +81,9 @@ jobs:
 
   ci-result:
     name: CI Result
-    if: always()
+    if: ${{ always() }}
     needs: [test, lint, zizmor, goreleaser-check]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Check all jobs passed
