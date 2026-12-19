@@ -382,3 +382,17 @@ func TestTheShimLoadsInARealBash(t *testing.T) {
 		t.Errorf("the shell did not get past the shim:\n%s", out)
 	}
 }
+
+func TestUntrustHelpDescribesNextPromptRollback(t *testing.T) {
+	t.Parallel()
+	res := run(t, "help", "untrust")
+	if res.code != 0 {
+		t.Fatalf("help untrust exited %d: %s", res.code, res.stderr)
+	}
+	if strings.Contains(res.stdout, "until you next leave") {
+		t.Errorf("help untrust still claims env stays until leaving:\n%s", res.stdout)
+	}
+	if !strings.Contains(res.stdout, "next prompt") {
+		t.Errorf("help untrust does not mention restoration on the next prompt:\n%s", res.stdout)
+	}
+}

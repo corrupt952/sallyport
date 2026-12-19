@@ -332,22 +332,44 @@ func TestExportTrustExpiresOnEdit(t *testing.T) {
 }
 
 func TestExportUntrustInPlaceRollsBack(t *testing.T) {
-	orig := "/original/agent.sock"
-	root := newWorkspaceDir(t, `{"env": {"SSH_AUTH_SOCK": "/1password/agent.sock"}}`)
-	setState(t, state{Root: root, Saved: map[string]*string{"SSH_AUTH_SOCK": &orig}})
-
-	if err := Untrust(ConfigPath(root)); err != nil {
-		t.Fatal(err)
-	}
-	// Same pwd, no cd: revocation must roll the environment back anyway.
-	script := mustBuild(t, root, true)
-	for _, want := range []string{
-		"export SSH_AUTH_SOCK='/original/agent.sock'",
-		"typeset -g " + stateShellVar + "=''",
+	for _, tc := range []struct {
+		shell         string
+		wantStateLine string
+	}{
+		{"zsh", "typeset -g " + stateShellVar + "=''"},
+		{"bash", stateShellVar + "=''"},
 	} {
-		if !strings.Contains(script, want) {
-			t.Errorf("script missing %q:\n%s", want, script)
-		}
+		t.Run(tc.shell, func(t *testing.T) {
+			orig := "/original/agent.sock"
+			root := newWorkspaceDir(t, `{"env": {"SSH_AUTH_SOCK": "/1password/agent.sock", "OP_ACCOUNT": "ws.example.com"}}`)
+			setState(t, state{
+				Root: root,
+				Saved: map[string]*string{
+					"SSH_AUTH_SOCK": &orig,
+					"OP_ACCOUNT":    nil,
+				},
+			})
+
+			if err := Untrust(ConfigPath(root)); err != nil {
+				t.Fatal(err)
+			}
+			res, err := BuildExportScriptForShell(root, true, tc.shell)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{
+				"export SSH_AUTH_SOCK='/original/agent.sock'",
+				"unset OP_ACCOUNT",
+				tc.wantStateLine,
+			} {
+				if !strings.Contains(res.Script, want) {
+					t.Errorf("script missing %q:\n%s", want, res.Script)
+				}
+			}
+			if !hasWarning(res.Warnings, "not trusted") {
+				t.Errorf("expected untrusted rollback warning under quiet mode, got %v", res.Warnings)
+			}
+		})
 	}
 }
 
