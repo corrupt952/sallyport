@@ -27,7 +27,7 @@ jobs:
       matrix:
         # macOS is the primary target; Linux keeps the unix-generic paths
         # (permission checks, zsh shim) honest.
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-26.04, macos-26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,7 +42,7 @@ jobs:
       # to do with the change under test. When it does fail the zsh tests skip
       # here, and macOS still runs them.
       - name: Install zsh
-        if: runner.os == 'Linux'
+        if: ${{ runner.os == 'Linux' }}
         timeout-minutes: 2
         continue-on-error: true
         run: sudo apt-get update && sudo apt-get install -y zsh
@@ -52,7 +52,7 @@ jobs:
 
   lint:
     name: Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,7 +65,7 @@ jobs:
 
   zizmor:
     name: zizmor
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -78,7 +78,7 @@ jobs:
 
   goreleaser-check:
     name: GoReleaser check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,9 +91,9 @@ jobs:
 
   ci-result:
     name: CI Result
-    if: always()
+    if: ${{ always() }}
     needs: [test, lint, zizmor, goreleaser-check]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Check all jobs passed
