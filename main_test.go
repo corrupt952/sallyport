@@ -287,6 +287,83 @@ func TestCreateAndPruneSucceedAndSayWhatHappened(t *testing.T) {
 	}
 }
 
+func TestTrustWritesSummaryAndWarningToStdoutOnly(t *testing.T) {
+	t.Parallel()
+	t.Run("expand enabled", func(t *testing.T) {
+		t.Parallel()
+		dir, home := newHome(t)
+		cfg := `{"expand": true, "env": {"Z_SECRET": "top-secret-value", "A_KEY": "$HOME/bin"}}`
+		if err := os.WriteFile(filepath.Join(dir, ".sallyport.jsonc"), []byte(cfg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		res := runIn(t, dir, home, "trust")
+		if res.code != 0 {
+			t.Fatalf("trust exited %d: %s", res.code, res.stderr)
+		}
+		if res.stderr != "" {
+			t.Errorf("trust wrote to stderr: %q", res.stderr)
+		}
+		if !strings.Contains(res.stdout, "[ OK ] trusted ") {
+			t.Errorf("stdout missing trusted confirmation:\n%s", res.stdout)
+		}
+		if !strings.Contains(res.stdout, "[ !! ] expand is enabled") {
+			t.Errorf("stdout missing expand warning:\n%s", res.stdout)
+		}
+		if !strings.Contains(res.stdout, "[ .. ] env: A_KEY, Z_SECRET") {
+			t.Errorf("stdout missing sorted env summary:\n%s", res.stdout)
+		}
+		if strings.Contains(res.stdout, "top-secret-value") || strings.Contains(res.stdout, "$HOME/bin") {
+			t.Errorf("env value leaked to stdout:\n%s", res.stdout)
+		}
+	})
+
+	t.Run("strict mode", func(t *testing.T) {
+		t.Parallel()
+		dir, home := newHome(t)
+		cfg := `{"env": {"OP_ACCOUNT": "secret-account"}}`
+		if err := os.WriteFile(filepath.Join(dir, ".sallyport.jsonc"), []byte(cfg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		res := runIn(t, dir, home, "trust")
+		if res.code != 0 {
+			t.Fatalf("trust exited %d: %s", res.code, res.stderr)
+		}
+		if res.stderr != "" {
+			t.Errorf("trust wrote to stderr: %q", res.stderr)
+		}
+		if strings.Contains(res.stdout, "expand is enabled") {
+			t.Errorf("unexpected expand warning in strict mode:\n%s", res.stdout)
+		}
+		if !strings.Contains(res.stdout, "[ .. ] env: OP_ACCOUNT") {
+			t.Errorf("stdout missing env summary:\n%s", res.stdout)
+		}
+		if strings.Contains(res.stdout, "secret-account") {
+			t.Errorf("env value leaked to stdout:\n%s", res.stdout)
+		}
+	})
+
+	t.Run("invalid config writes nothing to stdout", func(t *testing.T) {
+		t.Parallel()
+		dir, home := newHome(t)
+		if err := os.WriteFile(filepath.Join(dir, ".sallyport.jsonc"), []byte(`{invalid`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		res := runIn(t, dir, home, "trust")
+		if res.code == 0 {
+			t.Fatalf("trust succeeded on invalid config:\nstdout: %s\nstderr: %s", res.stdout, res.stderr)
+		}
+		if res.stdout != "" {
+			t.Errorf("failed trust wrote to stdout:\n%s", res.stdout)
+		}
+		if res.stderr == "" {
+			t.Error("failed trust wrote nothing to stderr")
+		}
+	})
+}
+
 // Usage has to stay off stdout: for export and hook that stream is eval'd, so
 // text arriving there is executed rather than read.
 func TestUsageGoesToStderr(t *testing.T) {
