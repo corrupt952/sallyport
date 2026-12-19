@@ -163,7 +163,7 @@ func TestEverySubcommandIsRegistered(t *testing.T) {
 	for _, name := range strings.Fields(listed.stdout) {
 		have[name] = true
 	}
-	for _, name := range []string{"create", "hook", "export", "trust", "untrust", "prune", "version", "help", "commands"} {
+	for _, name := range []string{"create", "hook", "export", "trust", "untrust", "status", "list", "prune", "version", "help", "commands"} {
 		if !have[name] {
 			t.Errorf("%q is not registered; got %v", name, listed.stdout)
 		}
@@ -380,5 +380,37 @@ func TestTheShimLoadsInARealBash(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "READY") {
 		t.Errorf("the shell did not get past the shim:\n%s", out)
+	}
+}
+
+func TestStatusAndListEndToEnd(t *testing.T) {
+	t.Parallel()
+	dir, home := newHome(t)
+
+	res := runIn(t, dir, home, "status")
+	if res.code != 0 || !strings.Contains(res.stdout, "no .sallyport.jsonc found") {
+		t.Fatalf("status outside workspace = %+v", res)
+	}
+	res = runIn(t, dir, home, "list")
+	if res.code != 0 || !strings.Contains(res.stdout, "no trusted configs") {
+		t.Fatalf("list on empty store = %+v", res)
+	}
+
+	writeWorkspace(t, dir)
+	res = runIn(t, dir, home, "status")
+	if res.code != 0 || !strings.Contains(res.stdout, "trust:  untrusted") || !strings.Contains(res.stdout, "OP_ACCOUNT") {
+		t.Fatalf("status before trust = %+v", res)
+	}
+
+	if res := runIn(t, dir, home, "trust"); res.code != 0 {
+		t.Fatalf("trust failed: %+v", res)
+	}
+	res = runIn(t, dir, home, "status")
+	if res.code != 0 || !strings.Contains(res.stdout, "trust:  trusted") || !strings.Contains(res.stdout, "expand: false") {
+		t.Fatalf("status after trust = %+v", res)
+	}
+	res = runIn(t, dir, home, "list")
+	if res.code != 0 || !strings.Contains(res.stdout, "trusted") || !strings.Contains(res.stdout, ".sallyport.jsonc") {
+		t.Fatalf("list after trust = %+v", res)
 	}
 }

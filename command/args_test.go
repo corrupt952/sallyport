@@ -65,6 +65,8 @@ func TestNoArgCommandsRejectExtraArgs(t *testing.T) {
 		"create":  &CreateCommand{},
 		"trust":   &TrustCommand{},
 		"untrust": &UntrustCommand{},
+		"status":  &StatusCommand{},
+		"list":    &ListCommand{},
 		"prune":   &PruneCommand{},
 		"version": &VersionCommand{},
 	}
