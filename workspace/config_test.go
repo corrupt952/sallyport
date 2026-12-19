@@ -387,12 +387,42 @@ func TestCreateWritesLoadableTemplate(t *testing.T) {
 	if err := Create(dir); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := LoadConfig(ConfigPath(dir))
+	path := ConfigPath(dir)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "let zsh expand") {
+		t.Errorf("template comment still hardcodes zsh:\n%s", raw)
+	}
+	if !strings.Contains(string(raw), "let the active shell expand") {
+		t.Errorf("template comment should refer to the active shell:\n%s", raw)
+	}
+	cfg, err := LoadConfig(path)
 	if err != nil {
 		t.Fatalf("generated template does not load: %v", err)
 	}
+	if cfg.Expand {
+		t.Error("template should default to strict mode (expand: false)")
+	}
 	if len(cfg.Env) != 0 {
 		t.Errorf("template env should be empty, got %v", cfg.Env)
+	}
+	if !IsTrusted(path) {
+		t.Error("Create should automatically trust the generated template")
+	}
+	for _, shell := range []string{"zsh", "bash"} {
+		t.Setenv(stateEnvKey, "")
+		res, err := BuildExportScriptForShell(dir, false, shell)
+		if err != nil {
+			t.Fatalf("export for %s failed: %v", shell, err)
+		}
+		if len(res.Warnings) != 0 {
+			t.Errorf("unexpected warnings for %s: %v", shell, res.Warnings)
+		}
+		if !strings.Contains(res.Script, "export WORKSPACE_PATH=") {
+			t.Errorf("export for %s did not set WORKSPACE_PATH:\n%s", shell, res.Script)
+		}
 	}
 }
 

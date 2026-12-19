@@ -23,22 +23,13 @@ import (
 const ConfigFileName = ".sallyport.jsonc"
 
 type Config struct {
-	// Expand opts a config into shell expansion of its env values; the default
-	// is strict mode. See EnvVar.Literal.
 	Expand bool              `json:"expand"`
 	Env    map[string]string `json:"env"`
 }
 
 type EnvVar struct {
-	Key string
-	Val string
-	// Literal marks values applied verbatim with single-quoting, so no shell
-	// expansion happens: the automatic WORKSPACE_PATH, and every value of a
-	// strict-mode config (the default). Non-literal values are zsh double-quoted
-	// source text, emitted only under "expand": true, so $VAR and $(...) expand
-	// in the user's shell at apply time. Only trusted configs are ever applied;
-	// the trust grant, not quoting, is the security boundary (a trusted config
-	// already controls PATH).
+	Key     string
+	Val     string
 	Literal bool
 }
 
@@ -238,11 +229,6 @@ func elide(s string) string {
 	return s[:max] + fmt.Sprintf("... (%d bytes)", len(s))
 }
 
-// validateQuotedValue rejects values that would not survive being emitted as the
-// body of a zsh double-quoted string: an unescaped `"` closes the string early
-// and a trailing `\` escapes the closing quote. The hook evals the export script
-// as a single unit, so one broken line fails the whole eval, state commit
-// included, leaving the shell's sallyport state stuck.
 func validateQuotedValue(key, path, val string) error {
 	for i := 0; i < len(val); i++ {
 		switch val[i] {
