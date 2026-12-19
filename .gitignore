@@ -105,12 +105,8 @@ zsdoc/data
 # Sallyport
 /sallyport
 /.direnv/
-!/.envrc
 .sallyport.jsonc
 .claude/
-
-# Nix
-/result
 
 # GoReleaser
 /dist
