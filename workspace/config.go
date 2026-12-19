@@ -34,11 +34,11 @@ type EnvVar struct {
 	Val string
 	// Literal marks values applied verbatim with single-quoting, so no shell
 	// expansion happens: the automatic WORKSPACE_PATH, and every value of a
-	// strict-mode config (the default). Non-literal values are zsh double-quoted
-	// source text, emitted only under "expand": true, so $VAR and $(...) expand
-	// in the user's shell at apply time. Only trusted configs are ever applied;
-	// the trust grant, not quoting, is the security boundary (a trusted config
-	// already controls PATH).
+	// strict-mode config (the default). Non-literal values are double-quoted
+	// shell source text, emitted only under "expand": true, so $VAR and $(...)
+	// expand in the user's shell at apply time. Only trusted configs are ever
+	// applied; the trust grant, not quoting, is the security boundary (a trusted
+	// config already controls PATH).
 	Literal bool
 }
 
@@ -239,7 +239,7 @@ func elide(s string) string {
 }
 
 // validateQuotedValue rejects values that would not survive being emitted as the
-// body of a zsh double-quoted string: an unescaped `"` closes the string early
+// body of a double-quoted shell string: an unescaped `"` closes the string early
 // and a trailing `\` escapes the closing quote. The hook evals the export script
 // as a single unit, so one broken line fails the whole eval, state commit
 // included, leaving the shell's sallyport state stuck.
