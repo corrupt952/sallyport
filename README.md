@@ -16,24 +16,23 @@ Tools that auto-apply directory-local environment variables are convenient, but 
 
 ## Installation
 
-### Nix
+### mise
 
 ```sh
-# Run without installing (builds current main)
-nix run github:corrupt952/sallyport -- --help
-
-# Install into your profile
-nix profile install github:corrupt952/sallyport
-
-# Pin to a release tag or any commit
-nix profile install github:corrupt952/sallyport/v0.1.0
+mise use -g github:corrupt952/sallyport
 ```
 
-Builds from source; `sallyport version` reports the commit hash the build came from.
+mise checks the download against the digest GitHub reports for the release asset and verifies its GitHub artifact attestation.
 
 ### Download binary
 
-Download the latest binary from [GitHub Releases](https://github.com/corrupt952/sallyport/releases).
+Download the latest binary from [GitHub Releases](https://github.com/corrupt952/sallyport/releases). Archives from v0.2.0 onward carry a build provenance attestation; verify one with the GitHub CLI before installing it:
+
+```sh
+gh attestation verify --repo corrupt952/sallyport sallyport_0.3.3_linux_arm64.tar.gz
+```
+
+Archives are named `sallyport_<version>_<os>_<arch>.tar.gz`, where `<os>` is `linux` or `darwin` and `<arch>` is `amd64` or `arm64`.
 
 ### go install
 
@@ -165,7 +164,7 @@ make build   # go build -ldflags "-X .../command.Version=..." -o sallyport .
 make run     # go run . <args>
 ```
 
-A Nix devShell (`nix develop`) provides `go`, `gopls`, `gotools`, `golangci-lint`, and `goreleaser`.
+[mise](https://mise.jdx.dev) provides `go`, `golangci-lint`, and `goreleaser` at the versions pinned in [`mise.toml`](mise.toml); run `mise install` once in the checkout. [`mise.lock`](mise.lock) records each tool's checksum and provenance, and CI and releases install from it.
 
 Releases are cut by pushing a tag; [`.github/workflows/release.yaml`](.github/workflows/release.yaml) runs [GoReleaser](https://goreleaser.com) to build and publish binaries.
 
